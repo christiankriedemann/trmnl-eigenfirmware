@@ -198,24 +198,31 @@ static void recordStart() {
 // Optionale Meldung an Uptime Kuma (Push-Monitor, Adresse in "kuma_url"): beim Start, bei Fehlern
 // und sonst hoechstens stuendlich. Ohne Adresse oder ohne Antwort passiert nichts weiter.
 RTC_DATA_ATTR static int64_t lastPush = 0;
+// Akku schwach: Monitor rot mit Hinweis, damit Kuma benachrichtigt. Gruen erst wieder ab
+// BATT_WARN + 5 %, sonst springt die Meldung bei schwankender Spannung hin und her.
+RTC_DATA_ATTR static bool kumaLow = false;
 
 static void kumaPush() {
   String url = cfg::get("kuma_url");
   if (!url.startsWith("https://")) return;
   time_t now = time(nullptr);
-  bool due = startInfo.length() || lastPush == 0 || now < lastPush || now - lastPush >= (lastErr.length() ? 15 : 55) * 60;
+  float v = batteryVoltage();
+  int pct = batteryPercent(v);
+  bool low = kumaLow ? pct < BATT_WARN + 5 : pct <= BATT_WARN;
+  bool due = startInfo.length() || lastPush == 0 || now < lastPush || low != kumaLow ||
+             now - lastPush >= (lastErr.length() ? 15 : 55) * 60;
   if (!due) return;
   lastPush = now;  // auch ohne Antwort: naechster Versuch erst in einer Stunde, spart Akku
   int q = url.indexOf('?');
   if (q >= 0) url = url.substring(0, q);
-  float v = batteryVoltage();
-  int pct = batteryPercent(v);
-  String msg = String("v" EIGEN_FIRMWARE_VERSION ", Akku ") + String(v, 2) + " V (" + String(pct) + " %), WLAN " + String(WiFi.RSSI()) + " dBm";
+  kumaLow = low;
+  String msg = low ? "Akku " + String((pct / 5) * 5) + " %, bitte aufladen. " : String("");
+  msg += String("v" EIGEN_FIRMWARE_VERSION ", Akku ") + String(v, 2) + " V (" + String(pct) + " %), WLAN " + String(WiFi.RSSI()) + " dBm";
   if (startInfo.length()) msg += ", Start: " + startInfo;
   if (lastErr.length()) msg += ", Fehler: " + lastErr.substring(0, 100);
-  // Daten aelter als eine Stunde: Monitor rot, auch wenn das Geraet selbst laeuft
+  // Daten aelter als eine Stunde oder Akku schwach: Monitor rot, auch wenn das Geraet selbst laeuft
   bool fresh = raw.fetchedAt > 1700000000 && now - (time_t)raw.fetchedAt < 3600;
-  url += String("?status=") + (fresh ? "up" : "down") + "&msg=" + net::urlEncode(msg) + "&ping=" + pct;
+  url += String("?status=") + (fresh && !low ? "up" : "down") + "&msg=" + net::urlEncode(msg) + "&ping=" + pct;
   JsonDocument doc;
   int code = net::getJson(url, doc);
   log(code == 200 && doc["ok"] == true ? String("Kuma gemeldet") : "Kuma nicht erreichbar (" + String(code) + ")");

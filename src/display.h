@@ -11,5 +11,7 @@ uint8_t *buffer();  // 48 000 Byte, Format wie Canvas
 bool show(bool full = true);
 // Geaenderte Bildpunkte der letzten Anzeige (bei gruendlich ohne Vergleich: -1)
 int32_t lastChanged();
+// Dauer der letzten Aktualisierung des Panels in ms (-1 unbekannt)
+int32_t lastMs();
 void sleep();
 }  // namespace display

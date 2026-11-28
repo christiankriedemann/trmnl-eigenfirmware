@@ -12,11 +12,47 @@ static BBEPAPER bbep(EP75_800x480);
 static uint8_t frame[CANVAS_BYTES];
 static bool ready = false;
 static int32_t changedPx = -1;
+static int32_t refreshMs = -1;
+
+// ---------- Eigene Ansteuerung der Teilaktualisierung ----------
+// Die Teilaktualisierung von bb_epaper gibt jedem geaenderten Bildpunkt einen einzigen Impuls.
+// Schrift, die verschwinden soll, bleibt damit als grauer Schatten stehen. Hier bekommt jeder
+// geaenderte Punkt erst ein kurzes Hin und Her (Gegenrichtung, Zielrichtung), das die Partikel
+// loest, und danach einen laengeren Impuls in die Zielrichtung. Unveraenderte Punkte bleiben
+// unangesteuert, es flackert also nur, wo sich etwas aendert.
+// Eine Gruppe: Pegel der vier Phasen (je 2 Bit, Phase A oben; 00 Masse, 01 VDH, 10 VDL),
+// vier Dauern in Bildwechseln, Wiederholungen. Alle Tabellen brauchen dieselben Dauern.
+static const uint8_t SHAKE = 8, SHAKE_RP = 1, HOLD = 40;
+static void sendLut(uint8_t cmd, uint8_t shakeLevels, uint8_t holdLevel) {
+  uint8_t d[42] = {0};
+  const uint8_t g0[6] = {shakeLevels, SHAKE, SHAKE, SHAKE, SHAKE, SHAKE_RP};
+  const uint8_t g1[6] = {holdLevel, HOLD, 0, 0, 0, 1};
+  memcpy(d, g0, 6);
+  memcpy(d + 6, g1, 6);
+  bbep.writeCmd(cmd);
+  bbep.writeData(d, sizeof(d));
+}
+
+static void partialRefresh() {
+  bbep.sendInit(REFRESH_PARTIAL);  // Spannungen, Aufloesung, Register-LUT-Modus
+  sendLut(UC8151_LUT_VCOM, 0x00, 0x00);
+  sendLut(UC8151_LUT_WW, 0x00, 0x00);
+  sendLut(UC8151_LUT_BB, 0x00, 0x00);
+  sendLut(UC8151_LUT_VCOM2, 0x00, 0x00);
+  // Zielrichtung wie in der Vorlage: BW nach VDL, WB nach VDH; davor im Wechsel die Gegenrichtung
+  sendLut(UC8151_LUT_BW, 0x66, 0x80);  // VDH VDL VDH VDL, dann VDL
+  sendLut(UC8151_LUT_WB, 0x99, 0x40);  // VDL VDH VDL VDH, dann VDH
+  bbep._bbep.iFlags |= BBEP_DONT_INIT;  // refresh() soll die Tabellen nicht ueberschreiben
+  bbep.refresh(REFRESH_PARTIAL, true);
+  bbep._bbep.iFlags &= ~BBEP_DONT_INIT;
+  refreshMs = bbep._bbep.iOpTime;
+}
 
 namespace display {
 
 uint8_t *buffer() { return frame; }
 int32_t lastChanged() { return changedPx; }
+int32_t lastMs() { return refreshMs; }
 
 static void init() {
   if (ready) return;
@@ -72,6 +108,7 @@ bool show(bool full) {
   init();
   bool partial = !full;
   changedPx = -1;
+  refreshMs = -1;
   if (partial) {
     // Der Controller vergisst im Tiefschlaf das alte Bild: mit dem Bild im Flash vergleichen.
     changedPx = countChanged();
@@ -90,7 +127,7 @@ bool show(bool full) {
         // PLANE_1 liest ab Puffer + 48 KB (zweite Ebene), PLANE_0_TO_1 sendet den Puffer
         // von vorn in den Speicher fuer das alte Bild
         bbep.writePlane(PLANE_0_TO_1);  // "altes" Bild
-        bbep.refresh(REFRESH_PARTIAL, true);
+        partialRefresh();
       } else {
         partial = false;
       }
@@ -103,6 +140,7 @@ bool show(bool full) {
   bbep.setBuffer(frame);
   bbep.writePlane(PLANE_0);
   bbep.refresh(REFRESH_FULL, true);
+  refreshMs = bbep._bbep.iOpTime;
   save(LAST_FILE);
   return false;
 }

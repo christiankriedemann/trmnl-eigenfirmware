@@ -246,9 +246,9 @@ static void showDashboard() {
     if (time(nullptr) > 1700000000) cfg::setInt("voll_tag", tu::localDay(time(nullptr)));
   }
   String pct = ch >= 0 ? String(ch * 100.0f / (CANVAS_W * CANVAS_H), 1) + "%" : String("");
-  String what = partial ? "teil " + pct : "gruendlich " + (why ? String(why) : "Flaeche " + pct);
+  String what = partial ? "teil " + pct + " " + display::lastMs() + "ms" : "gruendlich " + (why ? String(why) : "Flaeche " + pct);
   noteRound(what);
-  log(String(partial ? "Teilaktualisierung " : "gruendliche Aktualisierung ") + "(seit gruendlich: " + partialCount + ")");
+  log(String(partial ? "Teilaktualisierung " : "gruendliche Aktualisierung ") + "(seit gruendlich: " + partialCount + ", " + display::lastMs() + " ms)");
 }
 
 static void showModel(bool force) {

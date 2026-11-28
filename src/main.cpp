@@ -210,7 +210,7 @@ static void kumaPush() {
   if (q >= 0) url = url.substring(0, q);
   float v = batteryVoltage();
   int pct = batteryPercent(v);
-  String msg = String("v" EIGEN_FIRMWARE_VERSION ", Akku ") + String(v, 2) + " V, WLAN " + String(WiFi.RSSI()) + " dBm";
+  String msg = String("v" EIGEN_FIRMWARE_VERSION ", Akku ") + String(v, 2) + " V (" + String(pct) + " %), WLAN " + String(WiFi.RSSI()) + " dBm";
   if (startInfo.length()) msg += ", Start: " + startInfo;
   if (lastErr.length()) msg += ", Fehler: " + lastErr.substring(0, 100);
   // Daten aelter als eine Stunde: Monitor rot, auch wenn das Geraet selbst laeuft
